@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>异步任务平台</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script src="/dashboard.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="shell header-content">
+      <div class="identity"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><h1>异步任务平台</h1></div>
+      <div id="connection" class="connection" role="status">连接中</div>
+    </div>
+  </header>
+  <main class="shell">
+    <section class="overview" aria-labelledby="overview-title">
+      <div class="section-head"><h2 id="overview-title">运行概览</h2><span id="observed-time">—</span></div>
+      <div class="metrics">
+        <article><h3>运行中</h3><strong id="running">—</strong><small id="execution-capacity">等待采样</small></article>
+        <article><h3>待消费</h3><strong id="waiting">—</strong><small id="waiting-detail">等待采样</small></article>
+        <article><h3>近 60 秒完成</h3><strong id="completed">—</strong><small id="rate">等待采样</small></article>
+        <article><h3>近 60 秒成功率</h3><strong id="success-rate">—</strong><small id="failure">等待采样</small></article>
+      </div>
+    </section>
+    <div class="workspace">
+      <section class="panel" aria-labelledby="submit-title">
+        <div class="section-head"><h2 id="submit-title">提交任务</h2><label class="select-label">填入示例 <select id="example">
+          <option value="">自定义</option><option value="summary">文本摘要</option><option value="product">商品描述</option>
+          <option value="extract">信息抽取</option><option value="failure">模型响应异常</option>
+        </select></label></div>
+        <form id="submit-form">
+          <label for="idempotency-key">幂等键</label>
+          <div class="input-line"><input id="idempotency-key" maxlength="128" pattern="[A-Za-z0-9._:\-]{1,128}" required spellcheck="false"><button id="new-key" type="button" class="muted">生成新键</button></div>
+          <label for="prompt">模型输入</label>
+          <textarea id="prompt" maxlength="5000" required rows="5" placeholder="输入要处理的文本和任务要求"></textarea>
+          <div class="form-actions"><button id="submit-button" type="submit">提交任务</button><span id="submit-feedback" role="status"></span></div>
+        </form>
+      </section>
+      <section class="panel" aria-labelledby="result-title">
+        <div class="section-head"><h2 id="result-title">执行结果</h2><span id="task-state" class="pill">—</span></div>
+        <form id="lookup-form" class="input-line">
+          <input id="lookup" aria-label="任务 ID" placeholder="任务 ID" required spellcheck="false"><button type="submit" class="muted">查询</button>
+        </form>
+        <dl class="timing"><div><dt>提交时间</dt><dd id="task-created">—</dd></div><div><dt>排队</dt><dd id="task-queue">—</dd></div><div><dt>运行</dt><dd id="task-runtime">—</dd></div></dl>
+        <pre id="task-output" aria-live="polite">提交任务或在历史记录中选择一项。</pre>
+      </section>
+    </div>
+    <section class="panel history" aria-labelledby="history-title">
+      <div class="section-head"><h2 id="history-title">任务历史</h2><label class="select-label">状态 <select id="history-status">
+        <option value="">全部</option><option value="PENDING">待运行</option><option value="RUNNING">运行中</option>
+        <option value="SUCCESS">成功</option><option value="FAILED">失败</option>
+      </select></label></div>
+      <div class="table-scroll"><table><thead><tr><th scope="col">任务 ID</th><th scope="col">状态</th><th scope="col">提交时间</th><th scope="col">错误码</th></tr></thead>
+      <tbody id="task-history"></tbody></table></div>
+      <div class="pagination"><span id="history-feedback" role="status"></span><button type="button" id="refresh-history" class="muted">刷新</button><button type="button" id="more-history" class="muted" disabled>下一页</button></div>
+    </section>
+  </main>
+</body>
+</html>

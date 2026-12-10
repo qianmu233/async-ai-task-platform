@@ -17,8 +17,9 @@ public class LocalTaskDispatcher implements TaskDispatcher {
 
     @Override
     public void dispatch(UUID id) {
+        long enqueuedAt = System.nanoTime();
         executor.execute(() -> {
-            try { worker.execute(id); }
+            try { worker.executeLocal(id, enqueuedAt); }
             catch (TaskWorker.StorageFailure failure) {
                 log.error("Task {} storage failure during {}", id, failure.stage());
             }

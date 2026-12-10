@@ -31,6 +31,7 @@ public class TaskTimeoutConfiguration {
     @EnableScheduling // Reuses Spring's existing scheduling infrastructure, including the Outbox scheduler.
     static class Enabled {
         @Bean
+        @ConditionalOnProperty(name="platform.execution.timeout-scanner-enabled",havingValue="true",matchIfMissing=true)
         TaskTimeoutChecker taskTimeoutChecker(TaskRepository repository, Environment env) {
             try { repository.verifyExecutionTimeoutSchema(); }
             catch (DataAccessException unavailable) {

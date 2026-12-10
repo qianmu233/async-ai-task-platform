@@ -2,13 +2,16 @@ package com.example.aitask.repository;
 
 import com.example.aitask.domain.TextTask;
 import com.example.aitask.domain.TaskStatus;
+import com.example.aitask.domain.TaskHistory;
 import com.example.aitask.service.TaskException;
 import java.util.Optional;
+import java.util.List;
 import java.util.UUID;
 import java.time.Instant;
 
 public interface TaskRepository {
     record Registration(TextTask task, boolean created) { }
+    record Activity(long running, long succeededLastMinute, long failedLastMinute) { }
     /** Internal execution handle. NULL metadata means explicitly disabled legacy mode, never a protected claim. */
     record Execution(TextTask task, UUID token, Instant deadline) {
         public Execution {
@@ -19,6 +22,8 @@ public interface TaskRepository {
     /** Atomically register the key and normalized input, or return the existing identical request. */
     Registration createOrGet(String key, String input);
     Optional<TextTask> findById(UUID id);
+    List<TaskHistory.Entry> history(TaskStatus status, TaskHistory.Cursor after, int limit);
+    Activity activity();
     TextTask start(UUID id);
     TextTask succeed(UUID id, String output);
     TextTask fail(UUID id, TaskStatus expectedStatus, String errorCode);

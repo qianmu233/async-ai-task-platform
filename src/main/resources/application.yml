@@ -14,6 +14,19 @@ spring:
   sql:
     init:
       mode: never
+  task:
+    scheduling:
+      pool:
+        size: 2
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+logging:
+  structured:
+    format:
+      console: ${TASK_LOG_FORMAT:}
 platform:
   acceptance:
     key-prefix: ${TASK_ACCEPTANCE_KEY_PREFIX:}
@@ -25,8 +38,14 @@ platform:
     connect-timeout-ms: ${MODEL_CONNECT_TIMEOUT_MS:2000}
     request-timeout-ms: ${MODEL_REQUEST_TIMEOUT_MS:10000}
     max-response-bytes: ${MODEL_MAX_RESPONSE_BYTES:131072}
+    lab-http: ${MODEL_LAB_HTTP:false}
+    max-output-tokens: ${MODEL_MAX_OUTPUT_TOKENS:0}
+    deepseek-non-thinking: ${MODEL_DEEPSEEK_NON_THINKING:false}
   outbox:
     enabled: ${TASK_OUTBOX_ENABLED:false}
+    publish-window: ${TASK_OUTBOX_PUBLISH_WINDOW:16}
+    poller-enabled: ${TASK_OUTBOX_POLLER_ENABLED:true}
+    fail-pending-on-isolation: ${TASK_OUTBOX_FAIL_PENDING_ON_ISOLATION:false}
     poll-interval-ms: ${TASK_OUTBOX_POLL_INTERVAL_MS:1000}
     batch-size: ${TASK_OUTBOX_BATCH_SIZE:20}
     max-attempts: ${TASK_OUTBOX_MAX_ATTEMPTS:8}
@@ -50,7 +69,10 @@ platform:
     confirm-timeout-ms: ${TASK_CONFIRM_TIMEOUT_MS:5000}
     consumer-attempts: ${TASK_CONSUMER_ATTEMPTS:3}
     consumer-backoff-ms: ${TASK_CONSUMER_BACKOFF_MS:1000}
-    listener-auto-startup: true
+    listener-auto-startup: ${TASK_LISTENER_ENABLED:true}
+    listener-concurrency: ${TASK_LISTENER_CONCURRENCY:2}
+    listener-prefetch: ${TASK_LISTENER_PREFETCH:1}
+    recovery-cooldown-ms: ${TASK_CONSUMER_RECOVERY_COOLDOWN_MS:0}
     rabbitmq:
       host: ${RABBITMQ_HOST:127.0.0.1}
       port: ${RABBITMQ_PORT:5673}
@@ -64,8 +86,10 @@ platform:
       port: ${AI_TASK_DB_PORT:3306}
       username: ${AI_TASK_DB_USERNAME:}
       password: ${AI_TASK_DB_PASSWORD:}
+      pool-size: ${AI_TASK_DB_POOL_SIZE:4}
   execution:
     timeout-enabled: ${TASK_EXECUTION_TIMEOUT_ENABLED:false}
+    timeout-scanner-enabled: ${TASK_TIMEOUT_SCANNER_ENABLED:true}
     timeout-ms: ${TASK_EXECUTION_TIMEOUT_MS:60000}
     timeout-check-ms: ${TASK_EXECUTION_TIMEOUT_CHECK_MS:1000}
     timeout-batch-size: ${TASK_EXECUTION_TIMEOUT_BATCH_SIZE:20}

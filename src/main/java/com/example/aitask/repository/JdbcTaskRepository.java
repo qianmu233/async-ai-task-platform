@@ -1,9 +1,11 @@
 package com.example.aitask.repository;
 
 import com.example.aitask.domain.TaskStatus;
+import com.example.aitask.domain.TaskHistory;
 import com.example.aitask.domain.TextTask;
 import com.example.aitask.service.TaskException;
 import com.example.aitask.service.TaskInputRules;
+import com.example.aitask.service.TaskMetrics;
 import com.example.aitask.outbox.JdbcOutboxRepository;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
@@ -18,6 +20,8 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.Instant;
 import java.util.Objects;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -57,6 +61,7 @@ public class JdbcTaskRepository implements TaskRepository {
     private final boolean outboxEnabled;
     private final long executionTimeoutMillis;
     private final String acceptancePrefix;
+    private final TaskMetrics metrics;
     private final RowMapper<TextTask> mapper = (row, number) -> {
         if (!TaskInputRules.NORMALIZATION_VERSION.equals(row.getString("normalization_version"))) {
             throw new DataIntegrityViolationException("Unsupported task input normalization version");
@@ -82,11 +87,17 @@ public class JdbcTaskRepository implements TaskRepository {
 
     public JdbcTaskRepository(JdbcTemplate jdbc, PlatformTransactionManager manager, boolean outboxEnabled,
                              long executionTimeoutMillis, String acceptancePrefix) {
+        this(jdbc, manager, outboxEnabled, executionTimeoutMillis, acceptancePrefix, TaskMetrics.NOOP);
+    }
+
+    public JdbcTaskRepository(JdbcTemplate jdbc, PlatformTransactionManager manager, boolean outboxEnabled,
+                              long executionTimeoutMillis, String acceptancePrefix, TaskMetrics metrics) {
         this.acceptancePrefix = TaskInputRules.validateAcceptancePrefix(acceptancePrefix);
         this.jdbc = jdbc;
         if (executionTimeoutMillis != 0) { TaskRepository.validateExecutionTimeout(executionTimeoutMillis); }
         this.executionTimeoutMillis = executionTimeoutMillis;
         this.outboxEnabled = outboxEnabled;
+        this.metrics = metrics;
         this.write = transaction(manager, false);
         this.read = transaction(manager, true);
     }
@@ -114,9 +125,11 @@ public class JdbcTaskRepository implements TaskRepository {
                 }
                 if (outboxEnabled) {
                     // Same JdbcTemplate/DataSource and the SAME write transaction. No nested REQUIRES_NEW append.
+                    long insertedAt = System.nanoTime();
                     if (jdbc.update(JdbcOutboxRepository.INSERT, UUID.randomUUID().toString(), id.toString()) != 1) {
                         throw new DataIntegrityViolationException("Task Outbox append must insert exactly one event");
                     }
+                    metrics.stage(id, "outbox.insert", System.nanoTime() - insertedAt);
                 }
                 return new Registration(require(id), true);
             }));
@@ -146,6 +159,50 @@ public class JdbcTaskRepository implements TaskRepository {
     @Override
     public Optional<TextTask> findById(UUID id) {
         return Objects.requireNonNull(read.execute(transaction -> find(id)));
+    }
+
+    @Override
+    public List<TaskHistory.Entry> history(TaskStatus status, TaskHistory.Cursor after, int limit) {
+        var sql = new StringBuilder("""
+                SELECT task_id, status, error_code, created_at, started_at, completed_at
+                FROM ai_text_task WHERE 1=1
+                """);
+        var arguments = new ArrayList<>();
+        if (status != null) {
+            sql.append(" AND status = ?");
+            arguments.add(status.name());
+        }
+        if (after != null) {
+            sql.append(" AND (created_at < ? OR (created_at = ? AND task_id < ?))");
+            var at = LocalDateTime.ofInstant(after.createdAt(), ZoneOffset.UTC);
+            arguments.add(at);
+            arguments.add(at);
+            arguments.add(after.taskId().toString());
+        }
+        if (!acceptancePrefix.isEmpty()) {
+            sql.append(" AND idempotency_key LIKE ?");
+            arguments.add(acceptancePrefix + "%");
+        }
+        sql.append(" ORDER BY created_at DESC, task_id DESC LIMIT ?");
+        arguments.add(limit);
+        return Objects.requireNonNull(read.execute(tx -> jdbc.query(sql.toString(), (row, number) ->
+                new TaskHistory.Entry(UUID.fromString(row.getString("task_id")), TaskStatus.valueOf(row.getString("status")),
+                        row.getString("error_code"), instant(row, "created_at"), instant(row, "started_at"),
+                        instant(row, "completed_at")), arguments.toArray())));
+    }
+
+    @Override
+    public Activity activity() {
+        String scope = acceptancePrefix.isEmpty() ? "" : " AND idempotency_key LIKE ?";
+        Object[] arguments = acceptancePrefix.isEmpty() ? new Object[0] : new Object[]{acceptancePrefix + "%"};
+        return Objects.requireNonNull(read.execute(tx -> {
+            long running = Objects.requireNonNull(jdbc.queryForObject("SELECT COUNT(*) FROM ai_text_task WHERE status='RUNNING'"
+                    + scope, Long.class, arguments));
+            return jdbc.queryForObject("""
+                    SELECT COUNT(CASE WHEN status='SUCCESS' THEN 1 END), COUNT(CASE WHEN status='FAILED' THEN 1 END)
+                    FROM ai_text_task WHERE completed_at > UTC_TIMESTAMP(6) - INTERVAL 60 SECOND
+                    """ + scope, (row, number) -> new Activity(running, row.getLong(1), row.getLong(2)), arguments);
+        }));
     }
 
     @Override
@@ -190,9 +247,8 @@ public class JdbcTaskRepository implements TaskRepository {
                         version=version+1 WHERE task_id=? AND status='PENDING'
                     """, token.toString(), executionTimeoutMillis * 1000, id.toString()), id, TaskStatus.PENDING);
             TextTask task = require(id);
-            LocalDateTime deadline = jdbc.queryForObject("SELECT execution_deadline FROM ai_text_task WHERE task_id=?",
-                    LocalDateTime.class, id.toString());
-            return new Execution(task, token, Objects.requireNonNull(deadline).toInstant(ZoneOffset.UTC));
+            // Both columns use the same statement clock and DATETIME(6) precision.
+            return new Execution(task, token, task.startedAt().plusMillis(executionTimeoutMillis));
         }));
     }
 
@@ -279,7 +335,7 @@ public class JdbcTaskRepository implements TaskRepository {
     }
 
     private void lockTask(UUID id) {
-        if (jdbc.query(SELECT + " WHERE task_id=? FOR UPDATE", mapper, id.toString()).isEmpty()) {
+        if (jdbc.queryForList("SELECT task_id FROM ai_text_task WHERE task_id=? FOR UPDATE", String.class, id.toString()).isEmpty()) {
             throw new TaskException(TaskException.Kind.TASK_NOT_FOUND, "Task not found");
         }
     }

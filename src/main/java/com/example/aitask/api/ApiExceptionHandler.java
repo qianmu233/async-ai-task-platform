@@ -59,6 +59,6 @@ public class ApiExceptionHandler {
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
     public ResponseEntity<ApiError> malformedRequest(Exception ex) {
         return ResponseEntity.badRequest().body(new ApiError(
-                "INVALID_REQUEST", "Request body must match the JSON schema and taskId must be a UUID"));
+                "INVALID_REQUEST", "Request body or parameter does not match the API schema"));
     }
 }

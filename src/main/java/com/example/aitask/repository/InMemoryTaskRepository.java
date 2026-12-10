@@ -2,6 +2,7 @@ package com.example.aitask.repository;
 
 import com.example.aitask.domain.TextTask;
 import com.example.aitask.domain.TaskStatus;
+import com.example.aitask.domain.TaskHistory;
 import com.example.aitask.service.TaskException;
 import com.example.aitask.service.TaskInputRules;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -9,6 +10,7 @@ import org.springframework.stereotype.Repository;
 import java.time.Clock;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.Comparator;
@@ -66,6 +68,28 @@ public class InMemoryTaskRepository implements TaskRepository {
     @Override
     public synchronized Optional<TextTask> findById(UUID id) {
         return Optional.ofNullable(tasks.get(id));
+    }
+
+    @Override
+    public synchronized List<TaskHistory.Entry> history(TaskStatus status, TaskHistory.Cursor after, int limit) {
+        return tasks.values().stream().filter(task -> status == null || task.status() == status)
+                .map(TaskHistory.Entry::new)
+                .filter(entry -> after == null || TaskHistory.NEWEST_FIRST.compare(entry.cursor(), after) > 0)
+                .sorted(Comparator.comparing(TaskHistory.Entry::cursor, TaskHistory.NEWEST_FIRST)).limit(limit).toList();
+    }
+
+    @Override
+    public synchronized Activity activity() {
+        var since = clock.instant().minusSeconds(60);
+        long running = 0, succeeded = 0, failed = 0;
+        for (TextTask task : tasks.values()) {
+            if (task.status() == TaskStatus.RUNNING) { running++; }
+            if (task.completedAt() != null && task.completedAt().isAfter(since)) {
+                if (task.status() == TaskStatus.SUCCESS) { succeeded++; }
+                else if (task.status() == TaskStatus.FAILED) { failed++; }
+            }
+        }
+        return new Activity(running, succeeded, failed);
     }
 
     @Override

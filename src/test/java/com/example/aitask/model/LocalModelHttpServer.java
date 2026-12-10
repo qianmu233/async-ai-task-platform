@@ -22,6 +22,7 @@ public final class LocalModelHttpServer implements AutoCloseable {
     public final AtomicReference<JsonNode> request = new AtomicReference<>();
     public final AtomicBoolean validAuthorization = new AtomicBoolean();
     public volatile Runnable onRequest = () -> {};
+    public volatile Map<String, Integer> usage = Map.of();
     public LocalModelHttpServer() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.setExecutor(executor); server.createContext("/v1/chat/completions", this::respond); server.start();
@@ -43,7 +44,7 @@ public final class LocalModelHttpServer implements AutoCloseable {
                 case RATE_LIMITED -> 429; case SERVER_ERROR -> 503; case AUTH_ERROR -> 401; case REDIRECT -> 302; default -> 200;
             };
             String content = current == Scenario.EMPTY ? " " : "[LOCAL HTTP] " + request.get().path("messages").get(0).path("content").asText();
-            String result = json.writeValueAsString(Map.of("choices", List.of(Map.of("index", 0,
+            String result = json.writeValueAsString(Map.of("usage", usage, "choices", List.of(Map.of("index", 0,
                     "finish_reason", current == Scenario.TRUNCATED ? "length" : "stop",
                     "message", Map.of("role", "assistant", "content", content)))));
             if (current == Scenario.BAD_JSON) { result = "not JSON"; }

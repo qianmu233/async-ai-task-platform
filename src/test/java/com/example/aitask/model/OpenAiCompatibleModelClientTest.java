@@ -2,10 +2,13 @@ package com.example.aitask.model;
 
 import com.example.aitask.repository.InMemoryTaskRepository;
 import com.example.aitask.service.TaskWorker;
+import com.example.aitask.service.TaskMetrics;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import java.net.URI;
 import java.time.*;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.*;
 import static com.example.aitask.model.ModelCallException.Kind.*;
@@ -43,6 +46,21 @@ class OpenAiCompatibleModelClientTest {
             }
             assertThat(server.calls.get()).isEqualTo(scenarios.length);
         }
+    }
+    @Test void tokenBudgetAndReportedUsageAreRecordedWithoutIncludingContentsInMetrics() throws Exception {
+        var registry = new SimpleMeterRegistry();
+        try (var server = new LocalModelHttpServer()) {
+            server.usage = Map.of("prompt_tokens", 17, "completion_tokens", 5, "prompt_cache_hit_tokens", 3);
+            var settings = new OpenAiModelSettings(server.baseUrl(), server.token(), "local-test", 100, 2000, 4096,
+                    false, 128, false);
+            var client = new OpenAiCompatibleModelClient(settings, new ObjectMapper(), new TaskMetrics(registry));
+            assertThat(client.process("synthetic prompt")).isEqualTo("[LOCAL HTTP] synthetic prompt");
+            assertThat(server.request.get().path("max_tokens").intValue()).isEqualTo(128);
+            assertThat(registry.get("task.model.requests").tag("outcome", "started").counter().count()).isEqualTo(1);
+            assertThat(registry.get("task.model.tokens").tag("outcome", "input").counter().count()).isEqualTo(17);
+            assertThat(registry.get("task.model.tokens").tag("outcome", "output").counter().count()).isEqualTo(5);
+            assertThat(registry.get("task.model.tokens").tag("outcome", "cached_input").counter().count()).isEqualTo(3);
+        } finally { registry.close(); }
     }
     @Test void malformedEmptyTruncatedAndOversizedResponsesCannotSucceed() throws Exception {
         try (var server = new LocalModelHttpServer()) {

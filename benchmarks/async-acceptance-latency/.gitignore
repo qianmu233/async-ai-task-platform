@@ -1,0 +1,11 @@
+__pycache__/
+# Keep full raw evidence and machine-specific metadata local. Explicit public allowlist.
+results/*/*
+!results/*/REPORT.md
+!results/*/summary.csv
+!results/*/summary.json
+!results/*/environment.json
+!results/*/verification.json
+!results/*/representative-samples.csv
+!results/*/representative-samples.jsonl
+!results/*/tests.json

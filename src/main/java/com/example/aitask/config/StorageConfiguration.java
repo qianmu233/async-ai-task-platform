@@ -1,7 +1,9 @@
 package com.example.aitask.config;
 
 import com.example.aitask.repository.JdbcTaskRepository;
+import com.example.aitask.service.TaskMetrics;
 import com.zaxxer.hikari.HikariDataSource;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -37,12 +39,16 @@ public class StorageConfiguration {
                 @Value("${platform.storage.mysql.host}") String host,
                 @Value("${platform.storage.mysql.port}") int port,
                 @Value("${platform.storage.mysql.username}") String username,
-                @Value("${platform.storage.mysql.password}") String password) {
+                @Value("${platform.storage.mysql.password}") String password,
+                @Value("${platform.storage.mysql.pool-size:4}") int poolSize) {
             if (host == null || !host.matches("[A-Za-z0-9.-]+") || port < 1 || port > 65535) {
                 throw new IllegalArgumentException("MySQL host must be a hostname/IPv4 address and port must be valid");
             }
             if (username == null || username.isBlank() || password == null || password.isBlank()) {
                 throw new IllegalArgumentException("MySQL mode requires external database username and password");
+            }
+            if (poolSize < 1 || poolSize > 64) {
+                throw new IllegalArgumentException("MySQL pool size must be 1-64");
             }
             // Lazy pool: constructing configuration does not connect. Database is fixed, not supplied by URL.
             HikariDataSource source = new HikariDataSource();
@@ -53,7 +59,7 @@ public class StorageConfiguration {
             source.setUsername(username);
             source.setPassword(password);
             source.setPoolName("ai-task-business-db");
-            source.setMaximumPoolSize(4);
+            source.setMaximumPoolSize(poolSize);
             source.setMinimumIdle(0);
             source.setConnectionTimeout(5000);
             return source;
@@ -77,8 +83,10 @@ public class StorageConfiguration {
                 @Value("${platform.outbox.enabled:false}") boolean outboxEnabled,
                 @Value("${platform.execution.timeout-enabled:false}") boolean timeoutEnabled,
                 @Value("${platform.execution.timeout-ms:60000}") long timeoutMillis,
-                @Value("${platform.acceptance.key-prefix:}") String acceptancePrefix) {
-            return new JdbcTaskRepository(jdbc, transactionManager, outboxEnabled, timeoutEnabled ? timeoutMillis : 0, acceptancePrefix);
+                @Value("${platform.acceptance.key-prefix:}") String acceptancePrefix,
+                ObjectProvider<TaskMetrics> metrics) {
+            return new JdbcTaskRepository(jdbc, transactionManager, outboxEnabled, timeoutEnabled ? timeoutMillis : 0,
+                    acceptancePrefix, metrics.getIfAvailable(() -> TaskMetrics.NOOP));
         }
     }
 }

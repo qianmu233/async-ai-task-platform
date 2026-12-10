@@ -1,10 +1,10 @@
 /target/
-/.local/
 /.m2/
 /.idea/
 /.vscode/
 *.iml
 *.log
+__pycache__/
 /.env
 /.env.*
 !/.env.example
@@ -20,11 +20,14 @@
 /application-mysql.yaml
 *.pem
 *.key
+Thumbs.db
+.DS_Store
+
+# Keep private credentials and runtime databases local
+/.local/
 *.p12
 *.pfx
 id_rsa
 id_ed25519
 *.sqlite*
 *.db
-Thumbs.db
-.DS_Store

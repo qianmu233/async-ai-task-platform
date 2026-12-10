@@ -1,9 +1,11 @@
 package com.example.aitask.config;
 
 import com.example.aitask.ratelimit.*;
+import com.example.aitask.service.TaskMetrics;
 import io.lettuce.core.ClientOptions;
 import io.lettuce.core.SocketOptions;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
@@ -53,11 +55,11 @@ public class SubmissionRateLimitConfiguration {
     }
 
     @Bean
-    WebMvcConfigurer submissionRateLimitMvc(RedisSubmissionRateLimiter limiter) {
+    WebMvcConfigurer submissionRateLimitMvc(RedisSubmissionRateLimiter limiter, ObjectProvider<TaskMetrics> metrics) {
         return new WebMvcConfigurer() {
             @Override
             public void addInterceptors(InterceptorRegistry registry) {
-                registry.addInterceptor(new SubmissionRateLimitInterceptor(limiter));
+                registry.addInterceptor(new SubmissionRateLimitInterceptor(limiter, metrics.getIfAvailable(() -> TaskMetrics.NOOP)));
             }
         };
     }

@@ -1,0 +1,185 @@
+name: p1-ai-task-upgrade
+
+x-app-env: &app-env
+  SERVER_ADDRESS: 0.0.0.0
+  SERVER_PORT: 8081
+  TASK_STORAGE_MODE: mysql
+  AI_TASK_DB_HOST: mysql
+  AI_TASK_DB_USERNAME: ai_task_lab
+  AI_TASK_DB_PASSWORD: ${LAB_MYSQL_PASSWORD:?Run scripts/start-lab.ps1 or supply the lab passwords}
+  AI_TASK_DB_POOL_SIZE: ${LAB_DB_POOL_SIZE:-12}
+  TASK_MESSAGING_MODE: rabbit
+  RABBITMQ_HOST: rabbitmq
+  RABBITMQ_PORT: 5672
+  RABBITMQ_USERNAME: ai_task_lab
+  RABBITMQ_PASSWORD: ${LAB_RABBIT_PASSWORD:?Supply LAB_RABBIT_PASSWORD}
+  TASK_QUEUE_PREFIX: p1.upgrade.lab
+  TASK_OUTBOX_ENABLED: 'true'
+  TASK_OUTBOX_FAIL_PENDING_ON_ISOLATION: 'true'
+  TASK_OUTBOX_BATCH_SIZE: 100
+  TASK_OUTBOX_PUBLISH_WINDOW: ${LAB_OUTBOX_WINDOW:-16}
+  TASK_OUTBOX_POLL_INTERVAL_MS: 100
+  TASK_OUTBOX_MAX_ATTEMPTS: 12
+  TASK_OUTBOX_BASE_BACKOFF_MS: 250
+  TASK_OUTBOX_MAX_BACKOFF_MS: 5000
+  TASK_EXECUTION_TIMEOUT_ENABLED: 'true'
+  TASK_EXECUTION_TIMEOUT_MS: ${LAB_EXECUTION_TIMEOUT_MS:-20000}
+  TASK_EXECUTION_TIMEOUT_CHECK_MS: 250
+  TASK_EXECUTION_TIMEOUT_BATCH_SIZE: 100
+  TASK_CONSUMER_RECOVERY_COOLDOWN_MS: 2000
+  TASK_RATE_LIMIT_NAMESPACE: p1:ai-task:upgrade:submit:v1
+  TASK_RATE_LIMIT_MAX_REQUESTS: ${LAB_RATE_MAX:-100000}
+  TASK_RATE_LIMIT_WINDOW_MS: ${LAB_RATE_WINDOW_MS:-1000}
+  REDIS_HOST: redis
+  REDIS_PORT: 6379
+  REDIS_PASSWORD: ${LAB_REDIS_PASSWORD:?Supply LAB_REDIS_PASSWORD}
+  MODEL_MODE: openai-compatible
+  MODEL_BASE_URL: ${LAB_MODEL_BASE_URL:-http://mock-model:8000/v1}
+  MODEL_NAME: ${LAB_MODEL_NAME:-task-lab-mock}
+  MODEL_API_KEY: ${LAB_PROVIDER_API_KEY:-${LAB_MODEL_API_KEY:?Supply LAB_MODEL_API_KEY}}
+  MODEL_LAB_HTTP: ${LAB_MODEL_HTTP:-true}
+  MODEL_CONNECT_TIMEOUT_MS: 500
+  MODEL_REQUEST_TIMEOUT_MS: ${LAB_MODEL_TIMEOUT_MS:-2500}
+  MODEL_MAX_OUTPUT_TOKENS: ${LAB_MODEL_MAX_OUTPUT_TOKENS:-0}
+  MODEL_DEEPSEEK_NON_THINKING: ${LAB_MODEL_DEEPSEEK_NON_THINKING:-false}
+  MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,metrics,prometheus
+  TASK_LOG_FORMAT: ecs
+  LOGGING_LEVEL_COM_EXAMPLE_AITASK_TRACE: ${LAB_TRACE_LEVEL:-INFO}
+
+x-app: &app
+  image: eclipse-temurin:17-jre
+  restart: on-failure:3
+  command: [java, -Xms96m, -Xmx256m, -XX:ActiveProcessorCount=4, -jar, /opt/app/platform.jar]
+  volumes:
+    - '${LAB_JAR:-../target/upgrade/build/ai-task-platform-0.1.0-SNAPSHOT.jar}:/opt/app/platform.jar:ro'
+  depends_on:
+    mysql: {condition: service_healthy}
+    rabbitmq: {condition: service_healthy}
+    redis: {condition: service_healthy}
+    mock-model: {condition: service_started}
+  mem_limit: 640m
+  healthcheck:
+    test: [CMD, bash, -ec, 'exec 3<>/dev/tcp/127.0.0.1/8081; printf "GET /actuator/health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3; read -r line <&3; [[ "$$line" == *" 200 "* ]]']
+    interval: 5s
+    timeout: 3s
+    retries: 12
+    start_period: 30s
+  logging: {driver: json-file, options: {max-size: '10m', max-file: '3'}}
+
+x-worker-env: &worker-env
+  <<: *app-env
+  TASK_OUTBOX_POLLER_ENABLED: 'false'
+  TASK_TIMEOUT_SCANNER_ENABLED: 'false'
+  TASK_LISTENER_CONCURRENCY: ${LAB_LISTENER_CONCURRENCY:-4}
+  TASK_LISTENER_PREFETCH: ${LAB_LISTENER_PREFETCH:-1}
+  AI_TASK_DB_POOL_SIZE: ${LAB_WORKER_DB_POOL_SIZE:-${LAB_DB_POOL_SIZE:-12}}
+
+x-worker: &worker
+  <<: *app
+  environment: *worker-env
+  cpus: ${LAB_WORKER_CPUS:-0}
+  mem_limit: ${LAB_WORKER_CONTAINER_MEMORY:-640m}
+  command: [java, '-Xms${LAB_WORKER_XMS:-96m}', '-Xmx${LAB_WORKER_XMX:-256m}',
+            '-XX:ActiveProcessorCount=${LAB_WORKER_JVM_CPUS:-4}', -jar, /opt/app/platform.jar]
+
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: ai_task_platform
+      MYSQL_USER: ai_task_lab
+      MYSQL_PASSWORD: ${LAB_MYSQL_PASSWORD:?Supply LAB_MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${LAB_MYSQL_ROOT_PASSWORD:?Supply LAB_MYSQL_ROOT_PASSWORD}
+    command: [--innodb-buffer-pool-size=256M, --max-connections=100, --skip-log-bin]
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ../database/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
+      - ../database/002_outbox.sql:/docker-entrypoint-initdb.d/002_outbox.sql:ro
+      - ../database/003_worker_lease.sql:/docker-entrypoint-initdb.d/003_worker_lease.sql:ro
+      - ./lab-mysql-grants.sql:/docker-entrypoint-initdb.d/004_lab_grants.sql:ro
+    healthcheck:
+      test: [CMD-SHELL, 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql --protocol=tcp -h 127.0.0.1 -u "$$MYSQL_USER" ai_task_platform -N -e "SELECT 1 FROM ai_task_outbox LIMIT 1"']
+      interval: 2s
+      timeout: 3s
+      retries: 40
+    mem_limit: 1g
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ai_task_lab
+      RABBITMQ_DEFAULT_PASS: ${LAB_RABBIT_PASSWORD:?Supply LAB_RABBIT_PASSWORD}
+      RABBITMQ_DEFAULT_VHOST: /ai-task-platform
+    volumes: [rabbit-data:/var/lib/rabbitmq]
+    ports: ['127.0.0.1:${LAB_RABBIT_MANAGEMENT_PORT:-18673}:15672']
+    healthcheck:
+      test: [CMD, rabbitmq-diagnostics, -q, ping]
+      interval: 3s
+      timeout: 5s
+      retries: 25
+    mem_limit: 760m
+
+  redis:
+    image: redis:7.4-alpine
+    environment:
+      REDIS_PASSWORD: ${LAB_REDIS_PASSWORD:?Supply LAB_REDIS_PASSWORD}
+    command:
+      - sh
+      - -ec
+      - |
+        case "$$REDIS_PASSWORD" in *[!0-9a-fA-F]*|'') exit 2;; esac
+        [ "$${#REDIS_PASSWORD}" -ge 32 ] || exit 2
+        printf 'bind 0.0.0.0\nprotected-mode yes\nrequirepass %s\nappendonly yes\nmaxmemory 64mb\nmaxmemory-policy noeviction\n' "$$REDIS_PASSWORD" | docker-entrypoint.sh redis-server -
+    volumes: [redis-data:/data]
+    healthcheck:
+      test: [CMD-SHELL, 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
+      interval: 2s
+      timeout: 3s
+      retries: 25
+    mem_limit: 160m
+
+  mock-model:
+    image: python:3.12-slim
+    command: [python, -u, /lab/mock_model.py]
+    environment:
+      MOCK_API_KEY: ${LAB_MODEL_API_KEY:?Supply LAB_MODEL_API_KEY}
+      MOCK_DELAY_MS: ${LAB_MOCK_DELAY_MS:-20}
+      MOCK_JITTER_MS: ${LAB_MOCK_JITTER_MS:-30}
+      MOCK_ERROR_PCT: ${LAB_MOCK_ERROR_PCT:-0}
+    volumes: [../benchmarks/middleware/mock_model.py:/lab/mock_model.py:ro]
+    ports: ['127.0.0.1:${LAB_MOCK_PORT:-18085}:8000']
+    mem_limit: 160m
+
+  api:
+    <<: *app
+    environment:
+      <<: *app-env
+      TASK_LISTENER_ENABLED: 'false'
+      TASK_OUTBOX_POLLER_ENABLED: ${LAB_OUTBOX_POLLER_ENABLED:-true}
+      TASK_RATE_LIMIT_ENABLED: ${LAB_RATE_ENABLED:-true}
+    ports: ['127.0.0.1:${LAB_API_PORT:-18081}:8081']
+
+  worker-a:
+    <<: *worker
+    ports: ['127.0.0.1:${LAB_WORKER_A_PORT:-18082}:8081']
+
+  worker-b:
+    <<: *worker
+    profiles: [multi]
+    ports: ['127.0.0.1:${LAB_WORKER_B_PORT:-18083}:8081']
+
+  worker-c:
+    <<: *worker
+    profiles: [scale4]
+    ports: ['127.0.0.1:${LAB_WORKER_C_PORT:-18086}:8081']
+
+  worker-d:
+    <<: *worker
+    profiles: [scale4]
+    ports: ['127.0.0.1:${LAB_WORKER_D_PORT:-18087}:8081']
+
+volumes:
+  mysql-data:
+  rabbit-data:
+  redis-data:

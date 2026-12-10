@@ -1,4 +1,4 @@
-param([string]$JavaHome=$env:JAVA_HOME,[string]$JarPath,[int]$Port=8081,[ValidateSet('memory','mysql-outbox')][string]$Mode='memory',[string]$AcceptancePrefix='')
+param([string]$JavaHome=$env:JAVA_HOME,[string]$JarPath,[int]$Port=8081,[ValidateSet('memory','mysql-outbox')][string]$Mode='memory',[string]$AcceptancePrefix='', [ValidatePattern('^[a-z][a-z0-9-]{0,29}$')][string]$Instance='platform')
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 if([string]::IsNullOrWhiteSpace($JarPath)){$JarPath=Join-Path $root 'target/ai-task-platform-0.1.0-SNAPSHOT.jar'}
@@ -9,7 +9,7 @@ $java=Join-Path $JavaHome 'bin/java.exe'
 if(!(Test-Path -LiteralPath $java)){throw 'Java executable unavailable; no software installation is performed'}
 if($Port -lt 1024 -or $Port -gt 65535){throw 'Invalid local port'}
 if(@(([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties()).GetActiveTcpListeners()|Where-Object{$_.Port -eq $Port}).Count -ne 0){throw 'Port is already in use; no other process is stopped'}
-$state=Join-Path $root 'target/platform-process.json'
+$state=Join-Path $root "target/$Instance-process.json"
 if(Test-Path -LiteralPath $state){$old=Get-Content -Raw $state|ConvertFrom-Json;if(Get-Process -Id $old.pid -ErrorAction SilentlyContinue){throw 'Tracked process exists; review and stop it first'}}
 $names=@('TASK_STORAGE_MODE','TASK_MESSAGING_MODE','TASK_QUEUE_PREFIX','TASK_OUTBOX_ENABLED','TASK_EXECUTION_TIMEOUT_ENABLED','TASK_ACCEPTANCE_KEY_PREFIX','MODEL_MODE','SERVER_ADDRESS','SERVER_PORT','TASK_RATE_LIMIT_ENABLED')
 $saved=@{};foreach($name in $names){$saved[$name]=[Environment]::GetEnvironmentVariable($name,'Process')}

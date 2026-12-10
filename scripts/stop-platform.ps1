@@ -1,6 +1,7 @@
+param([ValidatePattern('^[a-z][a-z0-9-]{0,29}$')][string]$Instance='platform')
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$state=Join-Path $root 'target/platform-process.json'
+$state=Join-Path $root "target/$Instance-process.json"
 if(!(Test-Path -LiteralPath $state)){Write-Host 'No tracked P1 process';exit 0}
 $record=Get-Content -Raw -LiteralPath $state|ConvertFrom-Json
 if($record.owner -ne 'p1-ai-task-platform' -or !$record.jar.StartsWith($root+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Unexpected process record; no process stopped'}

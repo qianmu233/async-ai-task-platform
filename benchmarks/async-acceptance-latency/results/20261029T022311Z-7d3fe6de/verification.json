@@ -1,0 +1,42 @@
+{
+  "verified": true,
+  "verifiedAtUtc": "2026-10-29T03:33:02.249718+00:00",
+  "measurementRun": "8fd16c1e-be9a-4308-a78d-3a6d9bb1d32d",
+  "baselineHead": "8f5ddf39c9a192037ec7150915543ef41fbe8ba5",
+  "formalRequests": 4320,
+  "warmupRequests": 432,
+  "httpFailures": 0,
+  "taskFailures": 0,
+  "providerCalls": 4752,
+  "rawGroups": 108,
+  "formalPooledGroups": 18,
+  "requestsPerModePerCell": 240,
+  "nearestRank": "sorted[ceil(n*p)-1]; integer rank; pooled raw requests, warmup excluded",
+  "httpThroughput": "Recomputed from raw per-wave max(postEndNs)-min(postStartNs)",
+  "completeWorkloadThroughput": "Cross-checked against recorded per-round taskWindowNs; individual wave verification-end timestamps were not recorded",
+  "sameProviderAndPlan": true,
+  "originalFixtureSha256": "43d015aaa18766d6c08072ac2dbab67f61c223cf6e5549c328748ca6cc2739b7",
+  "fixtureHashLineEndings": "LF normalized; Git CRLF checkout alone is allowed",
+  "originalDefaultTestXml": {
+    "tests": 147,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "reportTablesMatch": true,
+  "representative": {
+    "delayMs": 1000,
+    "concurrency": 8,
+    "syncP95Ms": 1019.125,
+    "asyncP95Ms": 2.2447,
+    "p95DeltaMsAsyncMinusSync": -1016.8803,
+    "p95RelativeChangePercent": -99.77974242610082,
+    "p95ReductionMs": 1016.8803,
+    "p95ReductionPercent": 99.77974242610082
+  },
+  "asyncObservedCompletionP95Ms": 4059.8273,
+  "rawMeasurementsModified": false,
+  "benchmarkRerun": false,
+  "localArchiveSha256": "450bdbf9ff0da133cc599e7df9b325ef433388f29b73c7bcc2d8010bde4bba79",
+  "representativeSampleCount": 108
+}

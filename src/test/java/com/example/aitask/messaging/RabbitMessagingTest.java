@@ -83,6 +83,34 @@ class RabbitMessagingTest {
     }
 
     @Test
+    void windowSeparatesOutOfOrderAckReturnAndMissingConfirm() {
+        var correlators = new ArrayList<CorrelationData>();
+        var batchTemplate = new RabbitTemplate() {
+            @Override public <T> T invoke(org.springframework.amqp.rabbit.core.RabbitOperations.OperationsCallback<T> work,
+                                          com.rabbitmq.client.ConfirmCallback ack, com.rabbitmq.client.ConfirmCallback nack) {
+                return work.doInRabbit(this);
+            }
+            @Override public void send(String exchange, String route, Message message, CorrelationData correlation) {
+                correlators.add(correlation);
+                if (correlators.size() == 3) {
+                    var returned = correlators.get(1);
+                    returned.setReturned(new ReturnedMessage(message, 312, "NO_ROUTE", exchange, route));
+                    returned.getFuture().complete(new CorrelationData.Confirm(true, null));
+                    correlators.get(0).getFuture().complete(new CorrelationData.Confirm(true, null));
+                }
+            }
+        };
+        var batch = new ConfirmedRabbitPublisher(batchTemplate, names, 200);
+        var messages = List.of(TaskMessages.task(UUID.randomUUID()), TaskMessages.task(UUID.randomUUID()),
+                TaskMessages.task(UUID.randomUUID()));
+        var outcomes = batch.publishWindow(messages, "task").stream().map(ConfirmedRabbitPublisher.Publication::status).toList();
+        assertEquals(List.of(ConfirmedRabbitPublisher.PublicationStatus.CONFIRMED,
+                ConfirmedRabbitPublisher.PublicationStatus.RETURNED, ConfirmedRabbitPublisher.PublicationStatus.UNCONFIRMED), outcomes);
+        assertTrue(messages.stream().allMatch(message -> message.getMessageProperties().getHeaders()
+                .get(ConfirmedRabbitPublisher.PUBLISHED_AT) instanceof Long));
+    }
+
+    @Test
     void successAndDuplicateAckAfterCommitWithoutSecondModelCall() {
         var repository = new InMemoryTaskRepository();
         UUID id = repository.createOrGet("success", "hello").task().id();
@@ -143,6 +171,22 @@ class RabbitMessagingTest {
         assertEquals(TaskStatus.PENDING, repository.findById(id).orElseThrow().status());
         assertEquals("STORAGE_RETRY_EXHAUSTED", parkedReason());
         assertEquals(1, acknowledgements.size());
+    }
+
+    @Test
+    void optInClaimRecoveryLeavesDeliveryUnacknowledgedForRestart() {
+        var repository = new InMemoryTaskRepository() {
+            @Override public TextTask start(UUID id) { throw new DataAccessResourceFailureException("offline outage"); }
+        };
+        UUID id = repository.createOrGet("recover-outage", "hello").task().id();
+        var delays = new ArrayList<Long>();
+        var worker = new TaskWorker(repository, input -> { fail("Model must not run"); return null; });
+        var consumer = new RabbitTaskConsumer(worker, publisher, pauses::incrementAndGet, 3, 100, delays::add, true);
+        consumer.receive(delivery(id), channel);
+        assertEquals(List.of(100L, 200L), delays);
+        assertEquals(1, pauses.get());
+        assertEquals(TaskStatus.PENDING, repository.findById(id).orElseThrow().status());
+        assertTrue(template.messages.isEmpty() && acknowledgements.isEmpty());
     }
 
     @Test

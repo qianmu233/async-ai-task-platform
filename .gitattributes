@@ -5,3 +5,4 @@
 *.md text eol=lf
 *.ps1 text eol=lf
 docs/third-party/licenses/* -text
+*.sql text eol=lf

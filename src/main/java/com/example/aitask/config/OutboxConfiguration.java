@@ -3,7 +3,8 @@ package com.example.aitask.config;
 import com.example.aitask.outbox.*;
 import com.example.aitask.messaging.*;
 import com.example.aitask.service.TaskDispatcher;
-import org.springframework.amqp.core.MessageBuilder;
+import com.example.aitask.service.TaskMetrics;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.*;
@@ -51,7 +52,8 @@ public class OutboxConfiguration {
         @Bean
         JdbcOutboxRepository outboxRepository(JdbcTemplate jdbc, PlatformTransactionManager manager, OutboxSettings settings, Environment env) {
             var repository = new JdbcOutboxRepository(jdbc, manager, settings, null,
-                    env.getProperty("platform.acceptance.key-prefix", ""));
+                    env.getProperty("platform.acceptance.key-prefix", ""),
+                    env.getProperty("platform.outbox.fail-pending-on-isolation", Boolean.class, false));
             try { repository.verifySchema(); }
             catch (DataAccessException unavailable) {
                 throw new IllegalStateException("Outbox schema/storage unavailable; reviewed manual migration required");
@@ -64,12 +66,16 @@ public class OutboxConfiguration {
 
         @Bean
         OutboxDispatcher outboxDispatcher(JdbcOutboxRepository repository, ConfirmedRabbitPublisher publisher,
-                                          OutboxSettings settings) {
-            return new OutboxDispatcher(repository, (eventId, taskId) -> publisher.publish(
-                    MessageBuilder.fromMessage(TaskMessages.task(taskId)).setMessageId(eventId.toString()).build(), "task"), settings);
+                                          OutboxSettings settings, ObjectProvider<TaskMetrics> metrics, Environment env) {
+            return new OutboxDispatcher(repository, publisher, settings,
+                    env.getProperty("platform.outbox.publish-window", Integer.class, 1),
+                    metrics.getIfAvailable(() -> TaskMetrics.NOOP));
         }
 
         @Bean
-        OutboxPoller outboxPoller(OutboxDispatcher dispatcher) { return new OutboxPoller(dispatcher); }
+        @ConditionalOnProperty(name = "platform.outbox.poller-enabled", havingValue = "true", matchIfMissing = true)
+        OutboxPoller outboxPoller(OutboxDispatcher dispatcher, ObjectProvider<TaskMetrics> metrics) {
+            return new OutboxPoller(dispatcher, metrics);
+        }
     }
 }

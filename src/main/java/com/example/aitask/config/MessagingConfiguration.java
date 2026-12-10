@@ -10,6 +10,7 @@ import org.springframework.amqp.rabbit.core.RabbitAdmin;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.rabbit.listener.RabbitListenerEndpointRegistry;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -17,7 +18,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 
 import java.util.concurrent.Executor;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 @Configuration(proxyBeanMethods = false)
 public class MessagingConfiguration {
@@ -94,35 +94,36 @@ public class MessagingConfiguration {
             return new ConfirmedRabbitPublisher(taskRabbitTemplate, names, timeout);
         }
 
-        @Bean
-        ConsumerPause taskConsumerPause(RabbitListenerEndpointRegistry registry) {
-            AtomicBoolean requested = new AtomicBoolean();
-            return () -> {
-                if (requested.compareAndSet(false, true)) {
-                    new Thread(() -> {
-                        var container = registry.getListenerContainer(RabbitTaskConsumer.LISTENER_ID);
-                        if (container != null) { container.stop(); }
-                    }, "p1-consumer-pause").start();
-                }
-            };
+        @Bean(destroyMethod = "close")
+        RabbitConsumerRecovery taskConsumerPause(RabbitListenerEndpointRegistry registry,
+                @Value("${platform.messaging.recovery-cooldown-ms:0}") long cooldown) {
+            return new RabbitConsumerRecovery(registry, cooldown);
         }
 
         @Bean
         RabbitTaskConsumer taskRabbitConsumer(TaskWorker worker, ConfirmedRabbitPublisher publisher, ConsumerPause pause,
                 @Value("${platform.messaging.consumer-attempts:3}") int attempts,
-                @Value("${platform.messaging.consumer-backoff-ms:1000}") long backoff) {
-            return new RabbitTaskConsumer(worker, publisher, pause, attempts, backoff, Thread::sleep);
+                @Value("${platform.messaging.consumer-backoff-ms:1000}") long backoff,
+                @Value("${platform.messaging.recovery-cooldown-ms:0}") long cooldown,
+                ObjectProvider<TaskMetrics> metrics) {
+            return new RabbitTaskConsumer(worker, publisher, pause, attempts, backoff, Thread::sleep, cooldown > 0,
+                    metrics.getIfAvailable(() -> TaskMetrics.NOOP));
         }
 
         @Bean
         SimpleRabbitListenerContainerFactory taskRabbitListenerContainerFactory(CachingConnectionFactory taskRabbitConnectionFactory,
-                ConsumerPause pause, @Value("${platform.messaging.listener-auto-startup:true}") boolean autoStartup) {
+                ConsumerPause pause, @Value("${platform.messaging.listener-auto-startup:true}") boolean autoStartup,
+                @Value("${platform.messaging.listener-concurrency:2}") int concurrency,
+                @Value("${platform.messaging.listener-prefetch:1}") int prefetch) {
+            if (concurrency < 1 || concurrency > 64 || prefetch < 1 || prefetch > 64) {
+                throw new IllegalArgumentException("Rabbit concurrency and prefetch must be 1-64");
+            }
             var factory = new SimpleRabbitListenerContainerFactory();
             factory.setConnectionFactory(taskRabbitConnectionFactory);
             factory.setAcknowledgeMode(AcknowledgeMode.MANUAL);
-            factory.setPrefetchCount(1);
-            factory.setConcurrentConsumers(2);
-            factory.setMaxConcurrentConsumers(2);
+            factory.setPrefetchCount(prefetch);
+            factory.setConcurrentConsumers(concurrency);
+            factory.setMaxConcurrentConsumers(concurrency);
             factory.setDefaultRequeueRejected(false);
             factory.setAutoStartup(autoStartup);
             factory.setErrorHandler(failure -> pause.pause());

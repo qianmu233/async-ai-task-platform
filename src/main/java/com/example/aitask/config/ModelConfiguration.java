@@ -1,8 +1,10 @@
 package com.example.aitask.config;
 
 import com.example.aitask.model.*;
+import com.example.aitask.service.TaskMetrics;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.*;
 import org.springframework.core.env.Environment;
@@ -30,14 +32,17 @@ public class ModelConfiguration {
     MockModelClient mockModelClient() { return new MockModelClient(); }
 
     @Bean @ConditionalOnProperty(name="platform.model.mode",havingValue="openai-compatible")
-    OpenAiCompatibleModelClient openAiCompatibleModelClient(Environment env, ObjectMapper mapper) {
-        return new OpenAiCompatibleModelClient(settings(env), mapper);
+    OpenAiCompatibleModelClient openAiCompatibleModelClient(Environment env, ObjectMapper mapper, ObjectProvider<TaskMetrics> metrics) {
+        return new OpenAiCompatibleModelClient(settings(env), mapper, metrics.getIfAvailable(() -> TaskMetrics.NOOP));
     }
     private static OpenAiModelSettings settings(Environment env) {
         return new OpenAiModelSettings(OpenAiModelSettings.parseBaseUrl(env.getProperty("platform.model.base-url", "")),
                 env.getProperty("platform.model.api-key", ""), env.getProperty("platform.model.name", ""),
                 env.getProperty("platform.model.connect-timeout-ms", Long.class, 2000L),
                 env.getProperty("platform.model.request-timeout-ms", Long.class, 10000L),
-                env.getProperty("platform.model.max-response-bytes", Integer.class, 131072));
+                env.getProperty("platform.model.max-response-bytes", Integer.class, 131072),
+                env.getProperty("platform.model.lab-http", Boolean.class, false),
+                env.getProperty("platform.model.max-output-tokens", Integer.class, 0),
+                env.getProperty("platform.model.deepseek-non-thinking", Boolean.class, false));
     }
 }

@@ -1,0 +1,13 @@
+{
+  "reconciledRuns": 47,
+  "observedRunsWithUnexpectedHttp": [
+    "c-stability-30min-cbed52767803"
+  ],
+  "runsWithoutFinalSummary": [
+    "c-stability-30min-2c57c3698345"
+  ],
+  "files": 414,
+  "archive": "target/round2/async-ai-task-platform-round2-evidence.zip",
+  "bytes": 36143892,
+  "sha256": "ebe11287921c207579dc06f340f3b1d63123ad2da565a0a36801dc50ebf3c4b1"
+}
